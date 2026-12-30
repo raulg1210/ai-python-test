@@ -1,6 +1,6 @@
 import pytest
 
-from domain.phones import normalize_phone, prepare_text_for_ai
+from domain.phones import parse_phone, prepare_text_for_ai, to_e164
 
 
 @pytest.mark.parametrize("raw", [
@@ -14,16 +14,16 @@ from domain.phones import normalize_phone, prepare_text_for_ai
     "(+34) 600.111.222",
 ])
 def test_normalizes_spanish_formats_to_international(raw):
-    assert normalize_phone(raw, "ES") == "+34600111222"
+    assert to_e164(parse_phone(raw, "ES")) == "+34600111222"
 
 
 def test_keeps_a_foreign_prefix():
-    assert normalize_phone("+1 415 555 2671", "ES") == "+14155552671"
+    assert to_e164(parse_phone("+1 415 555 2671", "ES")) == "+14155552671"
 
 
 @pytest.mark.parametrize("raw", ["12345", "911", "pepe", ""])
 def test_rejects_what_is_not_a_phone(raw):
-    assert normalize_phone(raw, "ES") is None
+    assert parse_phone(raw, "ES") is None
 
 
 @pytest.mark.parametrize("text, expected", [

@@ -6,7 +6,23 @@ services:
     container_name: ia-app
     network_mode: "service:provider"
     depends_on:
-      - provider
+      provider:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    container_name: ia-redis
+    # AOF: la cola y los estados sobreviven a un reinicio de Redis.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
 
   provider:
     build:
@@ -71,3 +87,6 @@ services:
     command: run /scripts/health-check.js
     depends_on:
       - provider
+
+volumes:
+  redis-data:

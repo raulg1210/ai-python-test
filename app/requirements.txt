@@ -5,3 +5,5 @@ pydantic==2.6.3
 tenacity==8.2.3
 json-repair==0.64.11
 phonenumbers==9.0.46
+redis==8.2.1
+limits==5.8.0

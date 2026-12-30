@@ -29,11 +29,6 @@ def parse_phone(raw: str, region: str) -> phonenumbers.PhoneNumber | None:
     return number if phonenumbers.is_possible_number(number) else None
 
 
-def normalize_phone(raw: str, region: str) -> str | None:
-    number = parse_phone(raw, region)
-    return to_e164(number) if number else None
-
-
 def prepare_text_for_ai(text: str, region: str) -> str:
     """Reescribe los teléfonos en un formato que el motor de IA reconoce."""
     # De derecha a izquierda para que las posiciones anteriores sigan siendo válidas.

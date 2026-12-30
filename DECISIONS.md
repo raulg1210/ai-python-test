@@ -39,6 +39,7 @@ Cabos sueltos y cómo se cierran:
 | Cae después de guardar `sent` | Al recuperarla solo se confirma |
 | Una tarea tumba a quien la coge | A la tercera entrega pasa a `failed` |
 | Stream y fichas crecen sin fin | Se borra al confirmar; las fichas caducan (24 h) |
+| Llega más trabajo del que se puede enviar | La cola tiene un tope (100.000, configurable); al llenarse, `/process` responde `503` |
 | Redis no responde | La API devuelve `503`; los trabajadores reintentan |
 
 ## 3. Limpieza y validación de la respuesta de la IA
@@ -61,7 +62,9 @@ Librería `phonenumbers`. Se aceptan con o sin espacios, guiones, puntos, parén
 
 ## 4. Reintentos
 
-- Hasta 3 intentos (configurable) para la IA y para el envío, esperando más cada vez.
+- Hasta 3 intentos (configurable) para la IA y para el envío, esperando más cada vez, con `tenacity` (ya incluida en el proyecto).
+- Cada intento de envío pide hueco en el límite de ritmo.
+- Un error inesperado (un fallo nuestro) no marca la petición: la tarea queda sin confirmar, se recupera y a la tercera entrega pasa a `failed`.
 - Se reintenta ante respuesta inservible, `429`, `5xx` y fallos de conexión. No ante `401` o `422`.
 - Tiempos máximos: 5 s la IA, 2 s el envío.
 - **Si el envío no contesta a tiempo, se reintenta:** preferimos un duplicado a una notificación perdida. Con cobros o códigos de un solo uso habría que decidir otra cosa.
@@ -69,7 +72,7 @@ Librería `phonenumbers`. Se aceptan con o sin espacios, guiones, puntos, parén
 
 ## 5. Límite de ritmo
 
-Ventana deslizante sobre Redis con la librería `limits`: la misma regla que aplica el `provider` y compartida entre copias. Límite y ventana configurables, con un pequeño margen. El `429` se sigue tratando como red de seguridad.
+Ventana deslizante sobre Redis con la librería `limits`: la misma regla que aplica el `provider` y compartida entre copias. Límite y ventana configurables: por defecto 48 cada 10 s, un margen de 2 por el desfase entre nuestro reloj y la llegada al `provider` (la librería solo admite ventanas de segundos enteros). El `429` se sigue tratando como red de seguridad.
 
 ## 6. Organización del código
 
@@ -106,6 +109,8 @@ Instrucciones en inglés con ejemplos en español, salida de error definida y el
 - Logs en JSON con el `id` de la petición, que se envía al `provider` como `trace_id`. Sin datos personales.
 - Métricas a InfluxDB (base propia, porque la de k6 borra a la hora) y un panel de Grafana aparte del de evaluación.
 - Envío por lotes en segundo plano: si InfluxDB falla, se pierden métricas pero no notificaciones.
+- Se mide: enviadas y fallidas por motivo, tareas en cola y en manos de un trabajador, tiempos de IA, envío y espera por el límite, llamadas a la IA, reintentos, respuestas rechazadas y tareas recuperadas.
+- Panel propio en `http://localhost:3000/d/notification-service`, en un archivo aparte; el del evaluador no se modifica. `INFLUX_URL` vacío desactiva las métricas.
 - Detrás de una interfaz. En un proyecto desde cero usaríamos OpenTelemetry y Prometheus; aquí aprovechamos lo ya montado.
 
 ## Limitaciones conocidas
@@ -119,14 +124,41 @@ Instrucciones en inglés con ejemplos en español, salida de error definida y el
 | Parte | Estado |
 |---|---|
 | Limpieza, validación y teléfonos (`app/domain`) | Hecho, con TDD |
-| API, Redis, reintentos, límite, observabilidad | Pendiente |
-| Mediciones antes y después con k6 | Pendiente |
+| Estados, reintentos y flujo de procesamiento (`app/services`) | Hecho, con TDD y sustitutos en memoria |
+| API, trabajadores, adaptadores (Redis, `provider`, límite) y `docker-compose` | Hecho y probado en Docker |
+| Métricas en InfluxDB y panel de Grafana | Hecho |
 
 Medición de la limpieza sobre 100.000 respuestas simuladas con la distribución del mock (un solo intento): 86,4 % aprovechables; 10,2 % rechazadas por negativa de la IA y 3,4 % por falta de destinatario. Con 3 intentos, la estimación de fallo es del 0,25 %.
 
-Para ejecutar los tests (Python 3.12):
+## Mediciones
+
+No hay un "antes": el punto de partida era una aplicación sin endpoints.
+
+Prueba de carga de k6 (hasta 200 usuarios, 40 s):
+
+| Medida | Resultado |
+|---|---|
+| Comprobaciones de k6 | 100 % (19.208 de 19.208) |
+| Peticiones HTTP fallidas | 0 de 8.232 |
+| Latencia de la API, media / p95 | 1,9 ms / 5,5 ms |
+| Estado al terminar k6 | 194 `sent`, 2 `failed`, el resto en cola |
+| Estado al vaciarse la cola (unos 10 min) | 2.733 `sent`, 11 `failed` (0,40 %) |
+| Llamadas a la IA por petición | 1,15 |
+| Respuestas `429` del `provider` | 0 en toda la prueba |
+| Notificaciones duplicadas | 0 |
+
+Durante el vaciado se reinició la app de forma ordenada y no se perdió ninguna petición. En una prueba aparte se mató la app (`docker kill`) con 60 peticiones en cola y 20 sin confirmar: al arrancar recuperó las 20 y las 60 acabaron en `sent`.
+
+Repetida con las métricas activas, k6 sigue al 100 % y el p95 queda en 3,8 ms. El panel propio y el de evaluación muestran datos.
+
+Con dos procesos de la app a la vez (`uvicorn --workers 2`): k6 al 100 %, 480 envíos en unos 100 s (el mismo ritmo que con uno, porque el límite es compartido), sin `429`, sin errores y sin duplicados.
+
+## Tests
+
+Python 3.12. Los de integración con Redis se omiten si no hay uno en `127.0.0.1:16379`.
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+docker run -d --rm -p 127.0.0.1:16379:6379 redis:7-alpine
 .venv/bin/python -m pytest
 ```
