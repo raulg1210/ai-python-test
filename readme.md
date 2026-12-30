@@ -61,3 +61,53 @@ El motor de IA y el servicio de notificaciones están disponibles en `localhost:
 
 ---
 *Se valorará la robustez frente a errores inesperados, la calidad del prompting y la arquitectura del pipeline de procesamiento.*
+
+---
+
+## La solución
+
+Las decisiones de diseño, las mediciones y las limitaciones están en [DECISIONS.md](DECISIONS.md).
+
+```
+POST /process ──▶ cola (Redis Streams) ──▶ trabajadores ──▶ IA ──▶ validación ──▶ envío
+```
+
+### Arrancar
+
+Los puertos 3000, 3001 y 5000 deben estar libres. Redis arranca solo, como dependencia de `app`.
+
+```bash
+docker-compose up -d provider influxdb grafana
+docker-compose up -d --build app
+docker-compose run --rm load-test
+```
+
+- Panel del evaluador: http://localhost:3000/d/ia-performance-scorecard/
+- Panel propio (enviadas, fallidas, cola y tiempos): http://localhost:3000/d/notification-service
+
+La cola se conserva entre arranques; para empezar de cero, `docker-compose down -v`.
+
+`/process` responde `202` y el envío va por detrás a 5 por segundo como máximo, así que tras la carga de k6 la cola tarda unos 10 minutos en vaciarse.
+
+### Tests
+
+Python 3.12. Los de integración se omiten si no hay un Redis en `127.0.0.1:16379`.
+
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+docker run -d --rm -p 127.0.0.1:16379:6379 redis:7-alpine
+.venv/bin/python -m pytest
+```
+
+### Configuración
+
+Todos los parámetros están en [app/config.py](app/config.py) y se cambian con variables de entorno del mismo nombre en mayúsculas (`WORKERS`, `RATE_LIMIT`, `AI_ATTEMPTS`…).
+
+### Estructura
+
+| Carpeta | Contenido |
+|---|---|
+| `app/api` | Endpoints |
+| `app/domain` | Estados, teléfonos y limpieza de la respuesta de la IA; sin red |
+| `app/services` | Flujo de procesamiento, trabajadores e interfaces |
+| `app/infrastructure` | Redis, cliente del `provider`, límite, métricas y logs |
