@@ -31,9 +31,11 @@ def parse_phone(raw: str, region: str) -> phonenumbers.PhoneNumber | None:
 
 def prepare_text_for_ai(text: str, region: str) -> str:
     """Reescribe los teléfonos en un formato que el motor de IA reconoce."""
-    # De derecha a izquierda para que las posiciones anteriores sigan siendo válidas.
-    for match in reversed(find_phones(text, region)):
+    # Se unen los trozos al final: rehacer la frase por cada teléfono sería O(n²).
+    parts, copied = [], 0
+    for match in find_phones(text, region):
         national = phonenumbers.national_significant_number(match.number)
         prefix = f"+{match.number.country_code} " if has_prefix(match.raw_string) else ""
-        text = text[: match.start] + prefix + national + text[match.end :]
-    return text
+        parts += [text[copied : match.start], prefix, national]
+        copied = match.end
+    return "".join(parts) + text[copied:]

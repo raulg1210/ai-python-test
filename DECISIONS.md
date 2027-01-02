@@ -113,6 +113,14 @@ Instrucciones en inglés con ejemplos en español, salida de error definida y el
 - Panel propio en `http://localhost:3000/d/notification-service`, en un archivo aparte; el del evaluador no se modifica. `INFLUX_URL` vacío desactiva las métricas.
 - Detrás de una interfaz. En un proyecto desde cero usaríamos OpenTelemetry y Prometheus; aquí aprovechamos lo ya montado.
 
+## Complejidad algorítmica
+
+Criterio: ninguna operación por petición peor que O(n), siendo n el tamaño del texto. Con la cola creciendo, encolar, leer y confirmar no dependen de forma apreciable de cuántas peticiones haya.
+
+- La búsqueda del correo en la frase era O(n²) con palabras muy largas sin `@`; ahora es lineal y hay un test que lo vigila.
+- La reescritura de teléfonos copiaba la frase una vez por teléfono; ahora la une una sola vez.
+- El límite de ritmo recorre como mucho 48 marcas, un valor fijo: O(1).
+
 ## Limitaciones conocidas
 
 - El mock pasa el mensaje a minúsculas y lo corta en el último `:` ("cita a las 10:00" queda en "00"). No se puede corregir desde la app.

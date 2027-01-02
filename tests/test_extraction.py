@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -84,3 +85,12 @@ def test_rejects_an_unusable_response(content, user_input, reason):
         parse(content, user_input)
 
     assert error.value.reason == reason
+
+
+def test_searching_the_email_grows_linearly_with_the_text():
+    # Una tira larga sin "@" hacía cuadrática la búsqueda: segundos en vez de milisegundos.
+    user_input = "a" * 50_000 + " feda@test.com hola"
+    started = time.perf_counter()
+
+    assert parse(CLEAN, user_input) == MAIL_NOTIFICATION
+    assert time.perf_counter() - started < 1

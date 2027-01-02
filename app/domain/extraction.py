@@ -7,7 +7,8 @@ import phonenumbers
 
 from domain.phones import find_phones, has_prefix, parse_phone, to_e164
 
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# La condición inicial evita reintentar desde mitad de una palabra, que haría la búsqueda O(n²).
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _ALIASES = {
     "to": ("to", "recipient", "destination"),
     "message": ("message", "body", "text"),
